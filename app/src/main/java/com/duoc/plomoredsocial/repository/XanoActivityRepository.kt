@@ -38,6 +38,23 @@ class XanoActivityRepository(private val service: XanoApiService) {
         return request { service.getActivity(id.trim()) }
     }
 
+    /** GET /resumen_actividades: Xano returns a non-negative JSON integer. */
+    suspend fun getActivitiesSummary(): XanoResult<Int> {
+        return when (val response = request { service.getActivitiesSummary() }) {
+            is XanoResult.Success -> {
+                val payload = response.value
+                val total = if (payload.isJsonPrimitive && payload.asJsonPrimitive.isNumber) {
+                    payload.asString.toIntOrNull()
+                } else null
+                if (total != null && total >= 0) XanoResult.Success(total) else XanoResult.InvalidPayload
+            }
+            is XanoResult.HttpFailure -> response
+            XanoResult.EmptyBody -> XanoResult.EmptyBody
+            XanoResult.InvalidPayload -> XanoResult.InvalidPayload
+            XanoResult.NetworkFailure -> XanoResult.NetworkFailure
+        }
+    }
+
     /** 3. POST /actividades (Validates data, schedule, coordinates and restricts cupos to range 1..10). */
     suspend fun createActivity(
         titulo: String,

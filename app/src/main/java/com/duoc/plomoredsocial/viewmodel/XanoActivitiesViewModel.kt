@@ -10,7 +10,6 @@ import com.duoc.plomoredsocial.data.remote.xano.XanoActivityDto
 import com.duoc.plomoredsocial.data.remote.xano.XanoApiClient
 import com.duoc.plomoredsocial.repository.XanoActivityRepository
 import com.duoc.plomoredsocial.repository.XanoResult
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -19,8 +18,12 @@ data class XanoActivitiesUiState(
     val loading: Boolean = false,
     val activities: List<XanoActivityDto>? = null,
     val error: String? = null,
+    val summaryLoading: Boolean = false,
+    val publishedActivitiesTotal: Int? = null,
+    val summaryError: String? = null,
     val detailLoading: Boolean = false,
-    val detail: JsonElement? = null,
+    val detailId: String? = null,
+    val detail: XanoActivityDto? = null,
     val detailError: String? = null,
     val actionMessage: String? = null,
     val actionError: String? = null,
@@ -31,7 +34,13 @@ class XanoActivitiesViewModel(private val repository: XanoActivityRepository) : 
     var uiState by mutableStateOf(XanoActivitiesUiState())
         private set
 
-    init { refresh() }
+    private var detailRequestVersion = 0
+    private var summaryRequestVersion = 0
+
+    init {
+        refresh()
+        refreshSummary()
+    }
 
     /** 1. GET /actividades */
     fun refresh(comunaFilter: String? = null) {
@@ -52,14 +61,52 @@ class XanoActivitiesViewModel(private val repository: XanoActivityRepository) : 
         }
     }
 
-    /** 2. GET /actividades/{actividades_id} */
-    fun getDetail(id: String) {
-        if (id.isBlank() || uiState.detailLoading) return
-        uiState = uiState.copy(detailLoading = true, detail = null, detailError = null)
+    /** GET /resumen_actividades */
+    fun refreshSummary() {
+        val requestVersion = ++summaryRequestVersion
+        uiState = uiState.copy(summaryLoading = true, publishedActivitiesTotal = null, summaryError = null)
         viewModelScope.launch {
             try {
-                uiState = when (val result = repository.getActivity(id)) {
-                    is XanoResult.Success -> uiState.copy(detailLoading = false, detail = result.value)
+                val result = repository.getActivitiesSummary()
+                if (requestVersion != summaryRequestVersion) return@launch
+                uiState = when (result) {
+                    is XanoResult.Success -> uiState.copy(summaryLoading = false, publishedActivitiesTotal = result.value)
+                    is XanoResult.HttpFailure -> uiState.copy(summaryLoading = false, summaryError = httpMessage(result.statusCode))
+                    XanoResult.EmptyBody -> uiState.copy(summaryLoading = false, summaryError = "Xano respondió sin contenido.")
+                    XanoResult.InvalidPayload -> uiState.copy(summaryLoading = false, summaryError = "La respuesta de Xano no es válida.")
+                    XanoResult.NetworkFailure -> uiState.copy(summaryLoading = false, summaryError = "No se pudo conectar con Xano.")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            }
+        }
+    }
+
+    /** GET /actividades/{actividades_id}; one request per opening. */
+    fun getDetail(id: String) {
+        val requestedId = id.trim()
+        if (uiState.detailLoading && uiState.detailId == requestedId) return
+        val requestVersion = ++detailRequestVersion
+        if (requestedId.isBlank()) {
+            uiState = uiState.copy(detailId = requestedId, detailLoading = false, detail = null,
+                detailError = "No se pudo identificar la actividad.")
+            return
+        }
+        uiState = uiState.copy(detailId = requestedId, detailLoading = true, detail = null, detailError = null)
+        viewModelScope.launch {
+            try {
+                val result = repository.getActivity(requestedId)
+                if (requestVersion != detailRequestVersion) return@launch
+                uiState = when (result) {
+                    is XanoResult.Success -> {
+                        val record = result.value.takeIf { it.isJsonObject }?.asJsonObject
+                        val responseId = runCatching { record?.get("id")?.asString }.getOrNull()
+                        if (record != null && responseId == requestedId) {
+                            uiState.copy(detailLoading = false, detail = XanoActivityDto(record))
+                        } else {
+                            uiState.copy(detailLoading = false, detailError = "La respuesta de Xano no corresponde a esta actividad.")
+                        }
+                    }
                     is XanoResult.HttpFailure -> uiState.copy(detailLoading = false, detailError = httpMessage(result.statusCode))
                     XanoResult.EmptyBody -> uiState.copy(detailLoading = false, detailError = "Xano respondió sin contenido.")
                     XanoResult.InvalidPayload -> uiState.copy(detailLoading = false, detailError = "La respuesta de Xano no es válida.")
@@ -92,6 +139,7 @@ class XanoActivitiesViewModel(private val repository: XanoActivityRepository) : 
                 uiState = when (val result = repository.createActivity(titulo, descripcion, comuna, ubicacion, organizador, validCupos, fecha, latitude, longitude)) {
                     is XanoResult.Success -> {
                         refresh()
+                        refreshSummary()
                         onSuccess(result.value)
                         uiState.copy(actionInProgress = false, actionMessage = "Actividad creada en Xano.")
                     }

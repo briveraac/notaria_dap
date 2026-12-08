@@ -22,6 +22,10 @@ interface XanoApiService {
     @GET("actividades/{actividades_id}")
     suspend fun getActivity(@Path("actividades_id") id: String): Response<JsonElement>
 
+    /** GET /resumen_actividades - Total de actividades publicadas. */
+    @GET("resumen_actividades")
+    suspend fun getActivitiesSummary(): Response<JsonElement>
+
     /** 3. POST /actividades - Create a new activity in Xano. */
     @POST("actividades")
     suspend fun createActivity(@Body body: JsonObject): Response<JsonElement>

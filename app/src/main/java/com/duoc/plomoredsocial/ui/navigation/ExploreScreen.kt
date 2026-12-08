@@ -56,7 +56,7 @@ internal fun ExploreScreen(
     val listState = rememberLazyListState()
 
     var selectedLocalId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedRemoteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedRemoteId by remember { mutableStateOf<String?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var mapVisible by rememberSaveable { mutableStateOf(false) }
     var mapActivityId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -67,8 +67,6 @@ internal fun ExploreScreen(
         (filters.commune.isBlank() || it.commune.contains(filters.commune.trim(), ignoreCase = true)) &&
         (filters.query.isBlank() || it.title.contains(filters.query.trim(), ignoreCase = true))
     }
-    val selectedRemoteActivity = rawList.firstOrNull { it.id == selectedRemoteId }
-
     val context = LocalContext.current
     val notifier = remember(context) { ActivityCreatedNotifier(context.applicationContext) }
     var pendingEntity by remember { mutableStateOf<ActivityEntity?>(null) }
@@ -131,8 +129,11 @@ internal fun ExploreScreen(
         )
     }
 
-    selectedRemoteActivity?.let { activity ->
-        RemoteActivityDetailDialog(activity,
+    selectedRemoteId?.let { id ->
+        RemoteActivityDetailDialog(
+            activity = remoteState.detail?.takeIf { remoteState.detailId == id },
+            loading = remoteState.detailLoading && remoteState.detailId == id,
+            error = remoteState.detailError?.takeIf { remoteState.detailId == id },
             onDismiss = { selectedRemoteId = null }
         )
     }
@@ -189,6 +190,26 @@ internal fun ExploreScreen(
                 }
             }
 
+            remoteState.publishedActivitiesTotal?.let { total ->
+                item(key = "remote_count") {
+                    Text(
+                        if (total == 1) "1 actividad disponible" else "$total actividades disponibles",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("remote_activities_count")
+                    )
+                }
+            }
+            if (remoteState.summaryError != null) {
+                item(key = "remote_count_error") {
+                    Text(
+                        "No pudimos actualizar el total de actividades.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             when {
                 state.loading && remoteState.loading -> item(key = "loading") {
                     Box(Modifier.fillMaxWidth().testTag("explore_loading"), contentAlignment = Alignment.Center) {
@@ -222,6 +243,7 @@ internal fun ExploreScreen(
             items(filteredActivities, key = { "xano_${it.id}" }, contentType = { "xano_activity" }) { activity ->
                 XanoActivityCard(activity) {
                     selectedRemoteId = activity.id
+                    onlineActivities.getDetail(activity.id)
                 }
             }
         }
@@ -284,24 +306,41 @@ private fun XanoActivityCard(activity: XanoActivityDto, onClick: () -> Unit) {
 
 @Composable
 private fun RemoteActivityDetailDialog(
-    activity: XanoActivityDto,
+    activity: XanoActivityDto?,
+    loading: Boolean,
+    error: String?,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
             MygosScreen {
                 TextButton(onClick = onDismiss) { Text("Cerrar") }
-                MygosHeader(activity.title)
-                Text(activity.commune, color = MaterialTheme.colorScheme.primary)
-                Text("Fecha: ${activity.schedule}")
-                Text("Punto de encuentro: ${activity.meetingPoint}")
-                if (activity.description.isNotBlank()) {
-                    Text("Descripción", style = MaterialTheme.typography.titleMedium)
-                    Text(activity.description)
+                when {
+                    loading -> {
+                        MygosHeader("Detalle de actividad")
+                        CircularProgressIndicator()
+                        Text("Cargando detalle…")
+                    }
+                    error != null -> {
+                        MygosHeader("Detalle de actividad")
+                        MygosNotice("No pudimos cargar el detalle. Inténtalo de nuevo más tarde.", isError = true)
+                    }
+                    activity != null -> {
+                        MygosHeader(activity.title)
+                        Text(activity.commune, color = MaterialTheme.colorScheme.primary)
+                        Text("Fecha: ${activity.schedule}")
+                        Text("Punto de encuentro: ${activity.meetingPoint}")
+                        if (activity.description.isNotBlank()) {
+                            Text("Descripción", style = MaterialTheme.typography.titleMedium)
+                            Text(activity.description)
+                        }
+                        MygosMetric("Capacidad: ${activity.capacity} personas (Rango 1–10)")
+                    }
+                    else -> {
+                        MygosHeader("Detalle de actividad")
+                        Text("Cargando detalle…")
+                    }
                 }
-                MygosMetric("Capacidad: ${activity.capacity} personas (Rango 1–10)")
-                Spacer(Modifier.height(16.dp))
-                MygosNotice("La edición (PATCH) y eliminación (DELETE) están bloqueadas en la interfaz mientras Xano no valide la autorización y propiedad del propietario del registro (HTTP 401/403).", isError = true)
             }
         }
     }

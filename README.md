@@ -7,7 +7,7 @@ Aplicación móvil Android nativa desarrollada en Kotlin para la exploración, c
 --1. Funcionalidades Principales
 
 - **Autenticación y Sesión:** Autenticación remota en Xano con almacenamiento seguro del token cifrado mediante AES-GCM en el KeyStore de Android.
-- **Catálogo Unificado (Xano como Fuente Central):** Las actividades comunitarias compartidas tienen a Xano como fuente principal de verdad (`GET /actividades`, `POST /actividades`, `PATCH /actividades`, `DELETE /actividades`).
+- **Catálogo Unificado (Xano como Fuente Central):** Las actividades comunitarias compartidas se consultan y publican mediante Xano (`GET /actividades`, `GET /actividades/{actividades_id}`, `GET /resumen_actividades`, `POST /actividades`).
 - **Creación y Gestión:** Publicación de panoramas desde el formulario principal de la app directamente en Xano, con validación estricta de cupos en el rango 1–10.
 - **Servicios Nativos:** GPS mediante los proveedores de ubicación Android y Notificaciones del sistema mediante `NotificationManager`.
 
@@ -28,7 +28,7 @@ Aplicación móvil Android nativa desarrollada en Kotlin para la exploración, c
 
 | Requisito | Estado Real | Evidencia y Verificación |
 |---|---|---|
-| **1. Mínimo 7 Endpoints REST** | ✅ Cumplido | 8 endpoints REST implementados y probados con Retrofit. |
+| **1. Mínimo 7 Endpoints REST** | ✅ Conectados en código | Siete rutas distintas están conectadas a flujos de la app mediante Retrofit; esta revisión no acredita siete respuestas HTTP correctas en ejecución. |
 | **2. Pruebas Unitarias** | ✅ Cumplido | Pruebas unitarias ejecutadas y aprobadas. |
 | **3. APK Release Firmado** | ✅ Cumplido | APK generado (`app-release.apk`) y verificado con `apksigner` (Esquema v2). |
 | **4. Repositorio Git Actualizado** | ✅ Cumplido | Cambios consolidados en la rama `main` y sincronizados en `origin/main`. |
@@ -40,14 +40,19 @@ Aplicación móvil Android nativa desarrollada en Kotlin para la exploración, c
 
 --4. Endpoints REST de Xano
 
-1. `GET /actividades`
-2. `GET /actividades/{actividades_id}`
-3. `POST /actividades`
-4. `PATCH /actividades/{actividades_id}`
-5. `DELETE /actividades/{actividades_id}`
-6. `POST /auth/signup`
-7. `POST /auth/login`
-8. `GET /auth/me`
+Estas siete rutas están conectadas a flujos de Mygos:
+
+| Ruta | Uso en la aplicación |
+|---|---|
+| `GET /actividades` | Carga el catálogo remoto al abrir Explorar y lo actualiza tras publicar. |
+| `GET /actividades/{actividades_id}` | Solicita el registro por ID al abrir el detalle de una actividad remota. |
+| `GET /resumen_actividades` | Consulta el total de actividades publicadas para mostrarlo en Explorar. |
+| `POST /actividades` | Publica una actividad creada desde Explorar. |
+| `POST /auth/login` | Inicia sesión con credenciales remotas. |
+| `POST /auth/signup` | Registra una cuenta remota. |
+| `GET /auth/me` | Obtiene el perfil asociado a un token remoto al iniciar o restaurar sesión. |
+
+Las operaciones Xano `PATCH /actividades/{actividades_id}` y `DELETE /actividades/{actividades_id}` están deshabilitadas en la interfaz pública por seguridad y no cuentan entre las siete rutas usadas. La conexión en código no equivale a una prueba de ejecución de cada ruta.
 
 ---
 
